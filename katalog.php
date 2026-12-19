@@ -20,6 +20,17 @@ function kat_img($gambar) {
     return 'uploads/velvet_blush.svg';
 }
 
+function kat_is_admin_session(): bool {
+    if (function_exists('is_admin') && is_admin()) {
+        return true;
+    }
+    $user = $_SESSION['user'] ?? null;
+    if (!is_array($user)) {
+        return false;
+    }
+    return strtolower(trim((string)($user['role'] ?? $user['level'] ?? ''))) === 'admin';
+}
+
 function kat_skor_rekomendasi(array $item): int {
     $skor = 0;
 
@@ -46,43 +57,49 @@ function kat_skor_rekomendasi(array $item): int {
     return $skor;
 }
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['aksi'] ?? '') === 'tambah_keranjang') {
-    $idProduk = (int)($_POST['id_produk'] ?? 0);
-    $qty      = max(1, (int)($_POST['qty'] ?? 1));
+$isAdminCatalog = kat_is_admin_session();
 
-    if ($idProduk > 0) {
-        $stmt = $koneksi->prepare("SELECT id_produk, nama_produk, harga, stok, gambar FROM produk WHERE id_produk = ? LIMIT 1");
-        if ($stmt) {
-            $stmt->bind_param("i", $idProduk);
-            if ($stmt->execute()) {
-                $resP = $stmt->get_result();
-                $prod = $resP ? $resP->fetch_assoc() : null;
-                if ($prod) {
-                    $stokTersedia = (int)($prod['stok'] ?? 0);
-                    if ($stokTersedia <= 0) {
-                        $_SESSION['flash_error'] = 'Maaf, stok ' . $prod['nama_produk'] . ' sedang habis.';
-                    } else {
-                        if (!isset($_SESSION['keranjang']) || !is_array($_SESSION['keranjang'])) {
-                            $_SESSION['keranjang'] = [];
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['aksi'] ?? '') === 'tambah_keranjang') {
+    if ($isAdminCatalog) {
+        $_SESSION['flash_error'] = 'Akun admin tidak dapat menambahkan produk ke keranjang.';
+    } else {
+        $idProduk = (int)($_POST['id_produk'] ?? 0);
+        $qty      = max(1, (int)($_POST['qty'] ?? 1));
+
+        if ($idProduk > 0) {
+            $stmt = $koneksi->prepare("SELECT id_produk, nama_produk, harga, stok, gambar FROM produk WHERE id_produk = ? LIMIT 1");
+            if ($stmt) {
+                $stmt->bind_param("i", $idProduk);
+                if ($stmt->execute()) {
+                    $resP = $stmt->get_result();
+                    $prod = $resP ? $resP->fetch_assoc() : null;
+                    if ($prod) {
+                        $stokTersedia = (int)($prod['stok'] ?? 0);
+                        if ($stokTersedia <= 0) {
+                            $_SESSION['flash_error'] = 'Maaf, stok ' . $prod['nama_produk'] . ' sedang habis.';
+                        } else {
+                            if (!isset($_SESSION['keranjang']) || !is_array($_SESSION['keranjang'])) {
+                                $_SESSION['keranjang'] = [];
+                            }
+                            $qtyLama = 0;
+                            if (isset($_SESSION['keranjang'][$idProduk])) {
+                                $itemLama = $_SESSION['keranjang'][$idProduk];
+                                $qtyLama = is_array($itemLama) ? (int)($itemLama['qty'] ?? 1) : (int)$itemLama;
+                            }
+                            $qtyBaru = min($stokTersedia, $qtyLama + $qty);
+                            $_SESSION['keranjang'][$idProduk] = [
+                                'id_produk'   => (int)$prod['id_produk'],
+                                'nama_produk' => (string)$prod['nama_produk'],
+                                'harga'       => (int)$prod['harga'],
+                                'gambar'      => (string)($prod['gambar'] ?? ''),
+                                'qty'         => $qtyBaru
+                            ];
+                            $_SESSION['flash_sukses'] = $prod['nama_produk'] . ' berhasil ditambahkan ke keranjang.';
                         }
-                        $qtyLama = 0;
-                        if (isset($_SESSION['keranjang'][$idProduk])) {
-                            $itemLama = $_SESSION['keranjang'][$idProduk];
-                            $qtyLama = is_array($itemLama) ? (int)($itemLama['qty'] ?? 1) : (int)$itemLama;
-                        }
-                        $qtyBaru = min($stokTersedia, $qtyLama + $qty);
-                        $_SESSION['keranjang'][$idProduk] = [
-                            'id_produk'   => (int)$prod['id_produk'],
-                            'nama_produk' => (string)$prod['nama_produk'],
-                            'harga'       => (int)$prod['harga'],
-                            'gambar'      => (string)($prod['gambar'] ?? ''),
-                            'qty'         => $qtyBaru
-                        ];
-                        $_SESSION['flash_sukses'] = $prod['nama_produk'] . ' berhasil ditambahkan ke keranjang.';
                     }
                 }
+                $stmt->close();
             }
-            $stmt->close();
         }
     }
 
@@ -218,14 +235,19 @@ if (empty($filteredProduk)) {
         $idx++;
 
         $stokCls = $stokP <= 0 ? 'text-red-600' : 'text-charcoal/65';
-        $actionBtnHtml = $stokP > 0
-            ? '<form method="POST" class="m-0">'
-                . '<input type="hidden" name="aksi" value="tambah_keranjang">'
-                . '<input type="hidden" name="id_produk" value="' . $idP . '">'
-                . '<input type="hidden" name="qty" value="1">'
-                . '<button type="submit" class="kat-btn w-full py-2 px-3 rounded-xl bg-crimsonrose hover:bg-crimsonhover text-white text-xs font-semibold">+ Keranjang</button>'
-                . '</form>'
-            : '<button type="button" disabled class="w-full py-2 px-3 rounded-xl bg-gray-100 text-gray-400 text-xs font-semibold cursor-not-allowed">Stok Habis</button>';
+        $actionGridCls = $isAdminCatalog ? 'grid-cols-1' : 'grid-cols-2';
+        $actionBtnHtml = '';
+
+        if (!$isAdminCatalog) {
+            $actionBtnHtml = $stokP > 0
+                ? '<form method="POST" class="m-0">'
+                    . '<input type="hidden" name="aksi" value="tambah_keranjang">'
+                    . '<input type="hidden" name="id_produk" value="' . $idP . '">'
+                    . '<input type="hidden" name="qty" value="1">'
+                    . '<button type="submit" class="kat-btn w-full py-2 px-3 rounded-xl bg-crimsonrose hover:bg-crimsonhover text-white text-xs font-semibold">+ Keranjang</button>'
+                    . '</form>'
+                : '<button type="button" disabled class="w-full py-2 px-3 rounded-xl bg-gray-100 text-gray-400 text-xs font-semibold cursor-not-allowed">Stok Habis</button>';
+        }
 
         $cardsHtml .= '<article style="animation-delay: ' . $delay . 'ms;" class="kat-card-anim bg-white border border-blush rounded-2xl p-4 flex flex-col justify-between gap-4">'
             . '<div class="space-y-3">'
@@ -242,8 +264,8 @@ if (empty($filteredProduk)) {
             . '</div>'
             . '<p class="text-xs text-charcoal/65 leading-relaxed line-clamp-2">' . $deskP . '</p>'
             . '</div>'
-            . '<div class="grid grid-cols-2 gap-2.5 pt-2 border-t border-blush/60">'
-            . '<a href="detail_produk.php?id=' . $idP . '" class="kat-btn py-2 px-3 rounded-xl border border-blush bg-white hover:bg-petal text-charcoal text-xs font-semibold text-center">Detail &amp; Ucapan</a>'
+            . '<div class="grid ' . $actionGridCls . ' gap-2.5 pt-2 border-t border-blush/60">'
+            . '<a href="detail.produk.php?id=' . $idP . '" class="kat-btn py-2 px-3 rounded-xl border border-blush bg-white hover:bg-petal text-charcoal text-xs font-semibold text-center">Detail &amp; Ucapan</a>'
             . $actionBtnHtml
             . '</div>'
             . '</article>';

@@ -1,7 +1,16 @@
 <?php
 require_once __DIR__ . '/koneksi.php';
 
+$isAdminHome = (function_exists('is_admin') && is_admin())
+    || (!empty($_SESSION['user']) && is_array($_SESSION['user'])
+        && strtolower(trim((string)($_SESSION['user']['role'] ?? ''))) === 'admin');
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['tambah_id'])) {
+    if ($isAdminHome) {
+        header("Location: index.php?admin_blocked=1#katalog");
+        exit;
+    }
+
     $id = (int)$_POST['tambah_id'];
     $qty = max(1, (int)($_POST['qty'] ?? 1));
     $ucapan = trim($_POST['ucapan'] ?? '');
@@ -99,6 +108,9 @@ $featuredProd = ($featuredRes && $featuredRes->num_rows > 0)
     ? $featuredRes->fetch_assoc()
     : $koneksi->query("SELECT * FROM produk ORDER BY id_produk DESC LIMIT 1")->fetch_assoc();
 
+$bannerFile = file_exists(__DIR__ . '/uploads/banner.jpeg')
+    ? 'uploads/banner.jpeg'
+    : (file_exists(__DIR__ . '/uploads/banner') ? 'uploads/banner' : '');
 $hasBannerBg = file_exists(__DIR__ . '/assets/img/banner-bg.jpg');
 
 $pageTitle = "Beranda";
@@ -149,8 +161,8 @@ include __DIR__ . '/header.php';
     border-bottom: 1px solid var(--lf-border);
     background-color: #fbf1ed;
     background-image:
-      linear-gradient(90deg, rgba(255, 249, 245, .90) 0%, rgba(255, 248, 245, .82) 47%, rgba(255, 246, 242, .42) 100%),
-      url('https://images.unsplash.com/photo-1490750967868-88aa4486c946?auto=format&fit=crop&w=1800&q=85');
+      linear-gradient(90deg, rgba(255, 249, 245, .84) 0%, rgba(255, 248, 245, .60) 52%, rgba(255, 246, 242, .22) 100%),
+      url('<?= $bannerFile !== '' ? e($bannerFile) : 'uploads/banner.jpeg' ?>');
     background-size: cover;
     background-position: center;
   }
@@ -171,7 +183,7 @@ include __DIR__ . '/header.php';
     height: 230px;
     left: -88px;
     bottom: -75px;
-    background-image: url('https://images.unsplash.com/photo-1494972308805-463bc619d34e?auto=format&fit=crop&w=600&q=80');
+    background-image: url('<?= $bannerFile !== '' ? e($bannerFile) : 'uploads/banner.jpeg' ?>');
     border-radius: 50%;
     mask-image: radial-gradient(circle, #000 40%, transparent 72%);
   }
@@ -180,7 +192,7 @@ include __DIR__ . '/header.php';
     height: 260px;
     right: -95px;
     top: -85px;
-    background-image: url('https://images.unsplash.com/photo-1490750967868-88aa4486c946?auto=format&fit=crop&w=650&q=80');
+    background-image: url('<?= $bannerFile !== '' ? e($bannerFile) : 'uploads/banner.jpeg' ?>');
     border-radius: 50%;
     mask-image: radial-gradient(circle, #000 42%, transparent 74%);
   }
@@ -190,7 +202,7 @@ include __DIR__ . '/header.php';
     inset: 0;
     z-index: 1;
     pointer-events: none;
-    background: linear-gradient(90deg, rgba(255, 249, 245, .32), rgba(255, 249, 245, .12) 65%, rgba(255, 249, 245, .04));
+    background: linear-gradient(90deg, rgba(255, 249, 245, .18), rgba(255, 249, 245, .05) 68%, transparent);
   }
 
   .lf-hero-banner .hero-enter,
@@ -377,9 +389,15 @@ include __DIR__ . '/header.php';
           <a href="#katalog" class="tap-btn px-5 py-2.5 rounded-lg bg-crimsonrose hover:bg-crimsonhover text-white text-xs font-semibold shadow-sm">
             Lihat Semua &rarr;
           </a>
-          <a href="keranjang.php?custom=1" class="tap-btn px-4 py-2.5 rounded-lg bg-white/95 hover:bg-petal text-charcoal border border-blush text-xs font-semibold">
-            + Pesan Buket Custom
-          </a>
+          <?php if ($isAdminHome): ?>
+            <a href="admin.php" class="tap-btn px-4 py-2.5 rounded-lg bg-white/95 hover:bg-petal text-charcoal border border-blush text-xs font-semibold">
+              Kelola di Admin
+            </a>
+          <?php else: ?>
+            <a href="keranjang.php?custom=1" class="tap-btn px-4 py-2.5 rounded-lg bg-white/95 hover:bg-petal text-charcoal border border-blush text-xs font-semibold">
+              + Pesan Buket Custom
+            </a>
+          <?php endif; ?>
         </div>
       </div>
 
@@ -402,13 +420,15 @@ include __DIR__ . '/header.php';
                 <span class="text-[11px] text-charcoal/55">Siap kirim hari ini</span>
               </div>
             </div>
-            <form method="POST" class="mt-3 pt-2.5 border-t border-blush/70 flex gap-2">
-              <input type="hidden" name="tambah_id" value="<?= (int)$featuredProd['id_produk'] ?>">
-              <input type="hidden" name="tujuan" value="keranjang">
-              <button type="submit" class="tap-btn w-full py-2.5 rounded-lg bg-petal hover:bg-blush text-crimsonrose text-xs font-bold">
-                Pesan Rangkaian Ini &rarr;
-              </button>
-            </form>
+            <?php if (!$isAdminHome): ?>
+              <form method="POST" class="mt-3 pt-2.5 border-t border-blush/70 flex gap-2">
+                <input type="hidden" name="tambah_id" value="<?= (int)$featuredProd['id_produk'] ?>">
+                <input type="hidden" name="tujuan" value="keranjang">
+                <button type="submit" class="tap-btn w-full py-2.5 rounded-lg bg-petal hover:bg-blush text-crimsonrose text-xs font-bold">
+                  Pesan Rangkaian Ini &rarr;
+                </button>
+              </form>
+            <?php endif; ?>
           </div>
         <?php endif; ?>
       </div>
@@ -434,7 +454,7 @@ include __DIR__ . '/header.php';
 </section>
 
 <section id="katalog" class="max-w-6xl mx-auto px-4 sm:px-6 py-8 border-t border-blush">
-  <?php if (isset($_GET['added'])): ?>
+  <?php if (!$isAdminHome && isset($_GET['added'])): ?>
     <div class="mb-5 p-3.5 rounded-xl bg-petal border border-crimsonrose/30 text-crimsonrose text-xs font-semibold flex flex-wrap items-center justify-between gap-2 hero-enter">
       <span><strong><?= e($_GET['added']) ?></strong> ditambahkan ke keranjang (Total: <span class="tabular-price"><?= cart_count() ?></span> item).</span>
       <a href="keranjang.php" class="tap-btn px-3.5 py-1.5 rounded-lg bg-crimsonrose text-white font-bold hover:bg-crimsonhover">Lihat Keranjang &amp; Checkout &rarr;</a>
@@ -522,15 +542,17 @@ include __DIR__ . '/header.php';
               Detail &amp; Ucapan
             </button>
 
-            <?php if ($stok > 0): ?>
-              <form method="POST" class="flex-1">
-                <input type="hidden" name="tambah_id" value="<?= (int)$p['id_produk'] ?>">
-                <button type="submit" class="tap-btn w-full py-2 px-2.5 rounded-lg bg-crimsonrose hover:bg-crimsonhover text-xs font-semibold text-white">
-                  + Keranjang
-                </button>
-              </form>
-            <?php else: ?>
-              <span class="flex-1 py-2 px-2.5 rounded-lg bg-gray-100 text-gray-400 text-xs font-semibold text-center">Habis</span>
+            <?php if (!$isAdminHome): ?>
+              <?php if ($stok > 0): ?>
+                <form method="POST" class="flex-1">
+                  <input type="hidden" name="tambah_id" value="<?= (int)$p['id_produk'] ?>">
+                  <button type="submit" class="tap-btn w-full py-2 px-2.5 rounded-lg bg-crimsonrose hover:bg-crimsonhover text-xs font-semibold text-white">
+                    + Keranjang
+                  </button>
+                </form>
+              <?php else: ?>
+                <span class="flex-1 py-2 px-2.5 rounded-lg bg-gray-100 text-gray-400 text-xs font-semibold text-center">Habis</span>
+              <?php endif; ?>
             <?php endif; ?>
           </div>
         </article>
@@ -539,6 +561,7 @@ include __DIR__ . '/header.php';
   </div>
 </section>
 
+<?php if (!$isAdminHome): ?>
 <section class="max-w-6xl mx-auto px-4 sm:px-6 pb-6 reveal-card">
   <div class="bg-white rounded-2xl border border-blush p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
     <div class="space-y-1">
@@ -552,6 +575,7 @@ include __DIR__ . '/header.php';
     </div>
   </div>
 </section>
+<?php endif; ?>
 
 <section id="keunggulan" class="bg-petal/75 border-t border-blush py-10 mt-6">
   <div class="max-w-6xl mx-auto px-4 sm:px-6">
@@ -607,28 +631,31 @@ include __DIR__ . '/header.php';
     <p id="modalHarga" class="text-sm font-bold text-crimsonrose tabular-price"></p>
     <p id="modalDesk" class="text-xs text-charcoal/70 leading-relaxed"></p>
 
-    <form method="POST" class="space-y-3 pt-2 border-t border-blush">
-      <input type="hidden" id="modalProdId" name="tambah_id" value="">
-      <div>
-        <label class="block text-xs font-semibold mb-1">Pesan Kartu Ucapan (Gratis)</label>
-        <textarea name="ucapan" rows="2" placeholder="Tulis pesan kartu ucapan untuk penerima..." class="w-full px-3 py-2 rounded-lg border border-blush text-xs focus:outline-none focus:border-crimsonrose"></textarea>
-      </div>
-      <div class="flex items-center gap-2">
-        <input type="number" name="qty" value="1" min="1" max="20" class="w-20 px-3 py-2 rounded-lg border border-blush text-xs tabular-price">
-        <button type="submit" name="tujuan" value="katalog" class="tap-btn flex-1 py-2.5 px-3 rounded-lg border border-crimsonrose text-crimsonrose hover:bg-petal text-xs font-semibold">
-          + Keranjang
-        </button>
-        <button type="submit" name="tujuan" value="keranjang" class="tap-btn flex-1 py-2.5 px-3 rounded-lg bg-crimsonrose hover:bg-crimsonhover text-white text-xs font-semibold">
-          Beli Langsung
-        </button>
-      </div>
-    </form>
+    <?php if (!$isAdminHome): ?>
+      <form method="POST" class="space-y-3 pt-2 border-t border-blush">
+        <input type="hidden" id="modalProdId" name="tambah_id" value="">
+        <div>
+          <label class="block text-xs font-semibold mb-1">Pesan Kartu Ucapan (Gratis)</label>
+          <textarea name="ucapan" rows="2" placeholder="Tulis pesan kartu ucapan untuk penerima..." class="w-full px-3 py-2 rounded-lg border border-blush text-xs focus:outline-none focus:border-crimsonrose"></textarea>
+        </div>
+        <div class="flex items-center gap-2">
+          <input type="number" name="qty" value="1" min="1" max="20" class="w-20 px-3 py-2 rounded-lg border border-blush text-xs tabular-price">
+          <button type="submit" name="tujuan" value="katalog" class="tap-btn flex-1 py-2.5 px-3 rounded-lg border border-crimsonrose text-crimsonrose hover:bg-petal text-xs font-semibold">
+            + Keranjang
+          </button>
+          <button type="submit" name="tujuan" value="keranjang" class="tap-btn flex-1 py-2.5 px-3 rounded-lg bg-crimsonrose hover:bg-crimsonhover text-white text-xs font-semibold">
+            Beli Langsung
+          </button>
+        </div>
+      </form>
+    <?php endif; ?>
   </div>
 </div>
 
 <script>
   function openDetailModal(id, nama, kat, harga, desk, stok) {
-    document.getElementById('modalProdId').value = id;
+    const prodInput = document.getElementById('modalProdId');
+    if (prodInput) prodInput.value = id;
     document.getElementById('modalNama').textContent = nama;
     document.getElementById('modalKat').textContent = kat;
     document.getElementById('modalStok').textContent = 'Stok: ' + stok;
